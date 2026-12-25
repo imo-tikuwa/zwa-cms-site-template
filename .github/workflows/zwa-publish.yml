@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  # The zwa version (tag) to use. Change it to update.
-  ZWA_VERSION: main
+  # The zwa release used when the repository has no zwa-version file.
+  ZWA_DEFAULT_VERSION: v0.4.0
   # Secrets are passed as environment variables only, never written into
   # the commands, so a secret's value can never run as a command.
   ZWA_SITE_ID: ${{ secrets.ZWA_SITE_ID }}
@@ -40,36 +40,36 @@ jobs:
             exit 1
           fi
 
-      # The commit ZWA_VERSION points to now, so an updated zwa is built again
-      # (a fixed key would keep the first build forever).
-      - name: Find the zwa version
-        id: zwa
-        run: |
-          rev=$(git ls-remote https://github.com/imo-tikuwa/zwa-cms "$ZWA_VERSION" | head -n 1 | cut -f 1)
-          if ! [[ "$rev" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::zwa version \"$ZWA_VERSION\" was not found in imo-tikuwa/zwa-cms."
-            exit 1
-          fi
-          echo "rev=$rev" >> "$GITHUB_OUTPUT"
-
-      - name: Cache zwa
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cargo/bin/zwa
-          key: zwa-${{ runner.os }}-${{ steps.zwa.outputs.rev }}
-
-      # Only when zwa has changed. Takes about 10 minutes.
-      - name: Install zwa
-        if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          ZWA_REV: ${{ steps.zwa.outputs.rev }}
-        run: cargo install --git https://github.com/imo-tikuwa/zwa-cms --rev "$ZWA_REV" --locked zwa-cli
-
       - name: Check out the theme
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      # The version is pinned in the zwa-version file (ZWA CMS can raise it),
+      # so a new release never changes a site until it is chosen. Only
+      # official releases of imo-tikuwa/zwa-cms can be named, and the file is
+      # checked against the release's .sha256.
+      - name: Install zwa
+        run: |
+          version=""
+          if [ -f zwa-version ]; then version=$(tr -d '[:space:]' < zwa-version); fi
+          version=${version:-$ZWA_DEFAULT_VERSION}
+          echo "zwa $version"
+          if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::zwa-version must be a release tag such as v0.4.0 (found \"$version\")."
+            exit 1
+          fi
+          name="zwa-$version-x86_64-linux"
+          base="https://github.com/imo-tikuwa/zwa-cms/releases/download/$version"
+          mkdir -p "$RUNNER_TEMP/zwa" && cd "$RUNNER_TEMP/zwa"
+          curl -fsSL --retry 3 -o "$name.tar.gz" "$base/$name.tar.gz"
+          curl -fsSL --retry 3 -o "$name.tar.gz.sha256" "$base/$name.tar.gz.sha256"
+          sha256sum -c "$name.tar.gz.sha256"
+          tar -xzf "$name.tar.gz"
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 755 "$name/zwa" "$RUNNER_TEMP/bin/zwa"
+          "$RUNNER_TEMP/bin/zwa" --version
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Publish
         run: zwa publish --site "$ZWA_SITE_ID" --theme theme
