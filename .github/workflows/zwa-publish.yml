@@ -18,7 +18,7 @@ permissions:
 
 env:
   # The zwa release used when the repository has no zwa-version file.
-  ZWA_DEFAULT_VERSION: v0.4.0
+  ZWA_DEFAULT_VERSION: v0.5.0
   # Secrets are passed as environment variables only, never written into
   # the commands, so a secret's value can never run as a command.
   ZWA_SITE_ID: ${{ secrets.ZWA_SITE_ID }}
